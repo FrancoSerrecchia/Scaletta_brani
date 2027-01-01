@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Scaletta Live - Gobbo da Palco</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-stage: #0a0a0a;
+            --text-primary: #f5f5f5;
+            --chord-color: #f59e0b;
+        }
+        body {
+            background-color: var(--bg-stage);
+            color: var(--text-primary);
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            margin: 0;
+            padding: 0;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .song-item {
+            transition: transform 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+        }
+        .song-item.dragging {
+            opacity: 0.45;
+            border-color: #f59e0b;
+            background-color: #1c1917;
+        }
+        .song-item.drag-over {
+            border-top: 3px solid #f59e0b;
+        }
+        #player-overlay {
+            display: none;
+        }
+        #player-overlay.active {
+            display: flex;
+        }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #0a0a0a; }
+        ::-webkit-scrollbar-thumb { background: #262626; border-radius: 3px; }
+    </style>
+</head>
+<body class="bg-[#0a0a0a] text-neutral-100 min-h-screen flex flex-col">
+
+    <!-- Header -->
+    <header class="sticky top-0 z-20 bg-[#0a0a0a]/95 backdrop-blur-md border-b border-neutral-800 px-4 sm:px-6 py-4">
+        <div class="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <span class="w-3 h-3 rounded-full bg-amber-500 shadow-[0_0_10px_#f59e0b]"></span>
+                <div>
+                    <h1 class="text-lg sm:text-xl font-extrabold tracking-tight text-white leading-tight">Scaletta Live</h1>
+                    <p class="text-xs text-neutral-400">Playlist connessa al tuo repository GitHub</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2">
+                <button id="btn-export" title="Esporta scaletta in JSON" class="px-3 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-xs font-semibold text-neutral-200 transition">
+                    Esporta JSON
+                </button>
+                <label class="px-3 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-xs font-semibold text-neutral-200 transition cursor-pointer">
+                    Importa JSON
+                    <input id="input-import-json" type="file" accept=".json" class="hidden">
+                </label>
+                <button id="btn-open-add" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 active:scale-95 text-neutral-950 text-xs sm:text-sm font-bold transition shadow-[0_0_15px_rgba(245,158,11,0.3)]">
+                    + Aggiungi Brano
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Contenuto principale -->
+    <main class="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-6 space-y-5">
+
+        <!-- Info rapida e barra di ricerca -->
+        <div class="flex flex-wrap items-center justify-between gap-3 bg-neutral-900/70 border border-neutral-800 rounded-2xl p-4">
+            <div class="text-xs text-neutral-300 leading-relaxed">
+                Clicca <strong class="text-amber-400">+ Aggiungi Brano</strong> per scegliere tra i file <code class="text-amber-400 font-mono">.html</code> caricati su GitHub.
+                <br>La scaletta si salva automaticamente nel browser.
+            </div>
+            <div class="flex items-center gap-2">
+                <input id="search-input" type="text" placeholder="Cerca brano..." class="px-3 py-2 rounded-xl bg-neutral-950 border border-neutral-700 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-amber-500 w-44 sm:w-52">
+                <button id="btn-start-live" class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-neutral-950 text-xs font-bold transition">
+                    ▶ Avvia Concerto
+                </button>
+            </div>
+        </div>
+
+        <!-- Lista Brani -->
+        <div id="playlist-container" class="space-y-2.5"></div>
+
+        <!-- Stato vuoto -->
+        <div id="empty-state" class="hidden text-center py-14 border-2 border-dashed border-neutral-800 rounded-2xl">
+            <p class="text-neutral-400 text-sm mb-3">Nessun brano in scaletta.</p>
+            <button id="btn-empty-add" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 text-xs font-bold transition">
+                + Aggiungi il primo brano
+            </button>
+        </div>
+
+        <!-- Footer azioni lista -->
+        <div class="flex items-center justify-between pt-2 text-xs text-neutral-500">
+            <span id="song-count">0 brani</span>
+            <button id="btn-reset-default" class="hover:text-amber-400 transition">Svuota scaletta</button>
+        </div>
+    </main>
+
+    <!-- Modale Aggiungi / Modifica Brano -->
+    <div id="add-modal" class="fixed inset-0 z-40 hidden items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+        <div class="bg-neutral-900 border border-neutral-700 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+            <div class="flex items-center justify-between px-5 py-4 border-b border-neutral-800 shrink-0">
+                <h2 id="modal-title" class="text-base font-bold text-white">Aggiungi Brano</h2>
+                <button id="btn-close-modal" class="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 transition">✕</button>
+            </div>
+            <div class="p-5 space-y-4 overflow-y-auto">
+                
+                <!-- Selettore file online da GitHub (NO cartelle locali) -->
+                <div class="bg-neutral-950 border border-neutral-800 rounded-xl p-3 space-y-2.5">
+                    <div class="flex items-center justify-between gap-2">
+                        <label class="text-xs font-semibold text-amber-400">Scegli dai file su GitHub</label>
+                        <button id="btn-refresh-github" type="button" class="text-[11px] font-semibold text-neutral-300 hover:text-amber-400 underline transition">Aggiorna lista</button>
+                    </div>
+                    <div class="flex gap-2">
+                        <input id="input-github-repo" type="text" placeholder="es. tuo-utente/gobbo-palco" class="flex-1 px-2.5 py-1.5 rounded-lg bg-neutral-900 border border-neutral-700 text-xs font-mono text-white focus:outline-none focus:border-amber-500">
+                        <button id="btn-load-github" type="button" class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-neutral-950 text-xs font-bold transition shrink-0">Carica</button>
+                    </div>
+                    <div id="github-status" class="text-[11px] text-neutral-400 hidden"></div>
+                    <div id="github-files-list" class="max-h-36 overflow-y-auto space-y-1 hidden"></div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-neutral-400 mb-1">Titolo Brano *</label>
+                    <input id="input-title" type="text" placeholder="Es. Che il Mediterraneo sia" class="w-full px-3 py-2 rounded-xl bg-neutral-950 border border-neutral-700 text-sm text-white focus:outline-none focus:border-amber-500">
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-neutral-400 mb-1">Artista</label>
+                        <input id="input-artist" type="text" placeholder="Es. Eugenio Bennato" class="w-full px-3 py-2 rounded-xl bg-neutral-950 border border-neutral-700 text-sm text-white focus:outline-none focus:border-amber-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-neutral-400 mb-1">Nota (tonalità / capo)</label>
+                        <input id="input-note" type="text" placeholder="Es. capo II" class="w-full px-3 py-2 rounded-xl bg-neutral-950 border border-neutral-700 text-sm text-white focus:outline-none focus:border-amber-500">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-neutral-400 mb-1">Nome file HTML su GitHub *</label>
+                    <input id="input-file" type="text" placeholder="Es. Che_il_mediterraneo_sia_Eugenio_Bennato.html" class="w-full px-3 py-2 rounded-xl bg-neutral-950 border border-neutral-700 text-sm font-mono text-amber-400 focus:outline-none focus:border-amber-500">
+                </div>
+            </div>
+            <div class="flex items-center justify-end gap-2 px-5 py-4 border-t border-neutral-800 bg-neutral-950/60 shrink-0">
+                <button id="btn-cancel-modal" class="px-4 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-sm font-semibold transition">Annulla</button>
+                <button id="btn-save-song" class="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 text-sm font-bold transition">Salva Brano</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Player a schermo intero -->
+    <div id="player-overlay" class="fixed inset-0 z-50 flex-col bg-[#0a0a0a]">
+        <div class="flex items-center justify-between px-3 sm:px-5 py-2.5 bg-neutral-950 border-b border-neutral-800 shrink-0">
+            <div class="flex items-center gap-2 min-w-0">
+                <button id="btn-exit-player" class="px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-bold border border-neutral-700 transition shrink-0">
+                    ← Scaletta
+                </button>
+                <div class="min-w-0 px-2">
+                    <div id="player-title" class="text-sm font-bold text-white truncate">Titolo</div>
+                    <div id="player-sub" class="text-[11px] text-amber-400 font-mono truncate">1 / 1</div>
+                </div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+                <button id="btn-prev-song" class="px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 disabled:opacity-35 text-neutral-200 text-xs font-bold border border-neutral-700 transition">
+                    ‹ Prec
+                </button>
+                <button id="btn-next-song" class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-35 text-neutral-950 text-xs font-bold transition">
+                    Succ ›
+                </button>
+                <a id="btn-open-tab" href="#" target="_blank" title="Apri in una nuova scheda" class="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 border border-neutral-700 transition text-xs">
+                    ↗
+                </a>
+            </div>
+        </div>
+        <iframe id="player-frame" src="about:blank" class="flex-1 w-full border-0 bg-[#0a0a0a]" allow="microphone"></iframe>
+    </div>
+
+    <script>
+        const STORAGE_KEY = 'gobbo_da_palco_playlist_v3';
+        const REPO_STORAGE_KEY = 'gobbo_da_palco_github_repo';
+        const DEFAULT_PLAYLIST = [];
+
+        let playlist = loadPlaylist();
+        let editingId = null;
+        let currentPlayIndex = -1;
+        let draggedIndex = null;
+
+        // DOM Refs
+        const container = document.getElementById('playlist-container');
+        const emptyState = document.getElementById('empty-state');
+        const songCount = document.getElementById('song-count');
+        const searchInput = document.getElementById('search-input');
+
+        const addModal = document.getElementById('add-modal');
+        const modalTitle = document.getElementById('modal-title');
+        const inputGithubRepo = document.getElementById('input-github-repo');
+        const btnLoadGithub = document.getElementById('btn-load-github');
+        const btnRefreshGithub = document.getElementById('btn-refresh-github');
+        const githubStatus = document.getElementById('github-status');
+        const githubFilesList = document.getElementById('github-files-list');
+
+        const inputTitle = document.getElementById('input-title');
+        const inputArtist = document.getElementById('input-artist');
+        const inputNote = document.getElementById('input-note');
+        const inputFile = document.getElementById('input-file');
+
+        const playerOverlay = document.getElementById('player-overlay');
+        const playerFrame = document.getElementById('player-frame');
+        const playerTitle = document.getElementById('player-title');
+        const playerSub = document.getElementById('player-sub');
+        const btnPrevSong = document.getElementById('btn-prev-song');
+        const btnNextSong = document.getElementById('btn-next-song');
+        const btnOpenTab = document.getElementById('btn-open-tab');
+
+        // Rileva automaticamente utente/repo se la pagina è aperta su GitHub Pages
+        function detectGithubRepo() {
+            const saved = localStorage.getItem(REPO_STORAGE_KEY);
+            if (saved) return saved;
+            const host = window.location.hostname;
+            if (host.endsWith('.github.io')) {
+                const user = host.replace('.github.io', '');
+                const pathParts = window.location.pathname.split('/').filter(Boolean);
+                if (pathParts.length > 0) {
+                    return `${user}/${pathParts[0]}`;
+                }
+            }
+            return '';
+        }
+
+        async function fetchGithubHtmlFiles() {
+            const repo = inputGithubRepo.value.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\/$/, '');
+            if (!repo || !repo.includes('/')) {
+                githubStatus.textContent = 'Inserisci nel formato: nome-utente/nome-repository';
+                githubStatus.className = 'text-[11px] text-amber-400';
+                githubStatus.classList.remove('hidden');
+                return;
+            }
+            localStorage.setItem(REPO_STORAGE_KEY, repo);
+            githubStatus.textContent = 'Caricamento file da GitHub...';
+            githubStatus.className = 'text-[11px] text-neutral-400';
+            githubStatus.classList.remove('hidden');
+            githubFilesList.innerHTML = '';
+            githubFilesList.classList.add('hidden');
+
+            try {
+                const res = await fetch(`https://api.github.com/repos/${repo}/contents`);
+                if (!res.ok) throw new Error('Repository non trovato o privato.');
+                const data = await res.json();
+                const htmlFiles = data
+                    .filter(item => item.type === 'file' && /\.html?$/i.test(item.name) && item.name.toLowerCase() !== 'index.html')
+                    .sort((a, b) => a.name.localeCompare(b.name));
+
+                if (htmlFiles.length === 0) {
+                    githubStatus.textContent = 'Nessun file HTML trovato in questo repository.';
+                    return;
+                }
+
+                githubStatus.textContent = `${htmlFiles.length} file trovati. Tocca un brano per selezionarlo:`;
+                htmlFiles.forEach(item => {
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'w-full text-left px-3 py-2 rounded-lg bg-neutral-900 hover:bg-amber-500/20 border border-neutral-800 hover:border-amber-500/50 text-xs font-mono text-neutral-200 hover:text-amber-400 transition truncate';
+                    btn.textContent = item.name;
+                    btn.addEventListener('click', () => {
+                        inputFile.value = item.name;
+                        if (!inputTitle.value.trim()) {
+                            inputTitle.value = item.name
+                                .replace(/\.html?$/i, '')
+                                .replace(/-v\d+$/i, '')
+                                .replace(/_/g, ' ')
+                                .trim();
+                        }
+                    });
+                    githubFilesList.appendChild(btn);
+                });
+                githubFilesList.classList.remove('hidden');
+            } catch (err) {
+                githubStatus.textContent = 'Errore: verifica che il repository sia pubblico e scritto correttamente.';
+                githubStatus.className = 'text-[11px] text-red-400';
+            }
+        }
+
+        function loadPlaylist() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (Array.isArray(parsed)) return parsed;
+                }
+            } catch (e) {}
+            return JSON.parse(JSON.stringify(DEFAULT_PLAYLIST));
+        }
+
+        function savePlaylist() {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(playlist));
+        }
+
+        function escapeHtml(text) {
+            return String(text || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function render() {
+            const filter = searchInput.value.trim().toLowerCase();
+            container.innerHTML = '';
+
+            const visible = playlist
+                .map((song, index) => ({ song, index }))
+                .filter(({ song }) => {
+                    if (!filter) return true;
+                    return (
+                        song.title.toLowerCase().includes(filter) ||
+                        (song.artist || '').toLowerCase().includes(filter) ||
+                        (song.file || '').toLowerCase().includes(filter)
+                    );
+                });
+
+            songCount.textContent = `${playlist.length} ${playlist.length === 1 ? 'brano' : 'brani'}`;
+
+            if (visible.length === 0) {
+                emptyState.classList.remove('hidden');
+                return;
+            }
+            emptyState.classList.add('hidden');
+
+            visible.forEach(({ song, index }) => {
+                const el = document.createElement('div');
+                el.className = 'song-item flex items-center gap-3 bg-neutral-900/90 hover:bg-neutral-900 border border-neutral-800 rounded-2xl p-3.5 sm:p-4';
+                el.draggable = !filter;
+                el.dataset.index = index;
+
+                el.innerHTML = `
+                    <div class="cursor-grab active:cursor-grabbing text-neutral-600 hover:text-amber-400 px-1 select-none text-lg leading-none" title="Trascina per riordinare">⋮⋮</div>
+                    <div class="w-8 h-8 rounded-xl bg-neutral-950 border border-neutral-800 flex items-center justify-center font-mono text-xs font-bold text-amber-400 shrink-0">${index + 1}</div>
+                    <div class="min-w-0 flex-1 cursor-pointer" data-action="play">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="font-bold text-white text-sm sm:text-base truncate">${escapeHtml(song.title)}</span>
+                            ${song.note ? `<span class="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-400 text-[10px] font-bold">${escapeHtml(song.note)}</span>` : ''}
+                        </div>
+                        <div class="text-xs text-neutral-400 truncate mt-0.5">
+                            ${escapeHtml(song.artist || '')} ${song.artist ? '·' : ''} <span class="font-mono text-[11px] text-neutral-500">${escapeHtml(song.file)}</span>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-1 shrink-0">
+                        <button data-action="up" title="Sposta su" class="p-1.5 rounded-lg bg-neutral-950 hover:bg-neutral-800 text-neutral-400 hover:text-white border border-neutral-800 text-xs transition ${index === 0 || filter ? 'opacity-30 pointer-events-none' : ''}">↑</button>
+                        <button data-action="down" title="Sposta giù" class="p-1.5 rounded-lg bg-neutral-950 hover:bg-neutral-800 text-neutral-400 hover:text-white border border-neutral-800 text-xs transition ${index === playlist.length - 1 || filter ? 'opacity-30 pointer-events-none' : ''}">↓</button>
+                        <button data-action="play" title="Apri nel player" class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-neutral-950 text-xs font-bold transition ml-1">▶</button>
+                        <button data-action="edit" title="Modifica" class="p-1.5 rounded-lg bg-neutral-950 hover:bg-neutral-800 text-neutral-400 hover:text-amber-400 border border-neutral-800 text-xs transition">✎</button>
+                        <button data-action="delete" title="Rimuovi" class="p-1.5 rounded-lg bg-neutral-950 hover:bg-red-950 text-neutral-500 hover:text-red-400 border border-neutral-800 text-xs transition">✕</button>
+                    </div>
+                `;
+
+                el.querySelectorAll('[data-action]').forEach(btn => {
+                    btn.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        const action = btn.dataset.action;
+                        if (action === 'play') openPlayer(index);
+                        if (action === 'edit') openModal(song);
+                        if (action === 'delete') deleteSong(index);
+                        if (action === 'up') moveSong(index, index - 1);
+                        if (action === 'down') moveSong(index, index + 1);
+                    });
+                });
+
+                el.addEventListener('dragstart', () => {
+                    draggedIndex = index;
+                    el.classList.add('dragging');
+                });
+                el.addEventListener('dragend', () => {
+                    draggedIndex = null;
+                    el.classList.remove('dragging');
+                    document.querySelectorAll('.drag-over').forEach(x => x.classList.remove('drag-over'));
+                });
+                el.addEventListener('dragover', (e) => {
+                    e.preventDefault();
+                    if (draggedIndex !== null && draggedIndex !== index) {
+                        el.classList.add('drag-over');
+                    }
+                });
+                el.addEventListener('dragleave', () => {
+                    el.classList.remove('drag-over');
+                });
+                el.addEventListener('drop', (e) => {
+                    e.preventDefault();
+                    el.classList.remove('drag-over');
+                    if (draggedIndex !== null && draggedIndex !== index) {
+                        moveSong(draggedIndex, index);
+                    }
+                });
+
+                container.appendChild(el);
+            });
+        }
+
+        function moveSong(from, to) {
+            if (to < 0 || to >= playlist.length) return;
+            const [item] = playlist.splice(from, 1);
+            playlist.splice(to, 0, item);
+            savePlaylist();
+            render();
+        }
+
+        function deleteSong(index) {
+            if (!confirm(`Rimuovere "${playlist[index].title}" dalla scaletta?`)) return;
+            playlist.splice(index, 1);
+            savePlaylist();
+            render();
+        }
+
+        function openModal(song = null) {
+            const detected = detectGithubRepo();
+            if (detected && !inputGithubRepo.value.trim()) {
+                inputGithubRepo.value = detected;
+            }
+            if (song) {
+                editingId = song.id;
+                modalTitle.textContent = 'Modifica Brano';
+                inputTitle.value = song.title || '';
+                inputArtist.value = song.artist || '';
+                inputNote.value = song.note || '';
+                inputFile.value = song.file || '';
+            } else {
+                editingId = null;
+                modalTitle.textContent = 'Aggiungi Brano';
+                inputTitle.value = '';
+                inputArtist.value = '';
+                inputNote.value = '';
+                inputFile.value = '';
+            }
+            addModal.classList.remove('hidden');
+            addModal.classList.add('flex');
+            if (inputGithubRepo.value.trim() && githubFilesList.children.length === 0) {
+                fetchGithubHtmlFiles();
+            }
+        }
+
+        function closeModal() {
+            addModal.classList.add('hidden');
+            addModal.classList.remove('flex');
+        }
+
+        function saveSongFromModal() {
+            const title = inputTitle.value.trim();
+            const file = inputFile.value.trim();
+            if (!title || !file) {
+                alert('Inserisci almeno il titolo e il nome del file HTML.');
+                return;
+            }
+            const data = {
+                id: editingId || ('song-' + Date.now()),
+                title,
+                artist: inputArtist.value.trim(),
+                note: inputNote.value.trim(),
+                file
+            };
+            if (editingId) {
+                const idx = playlist.findIndex(s => s.id === editingId);
+                if (idx !== -1) playlist[idx] = data;
+            } else {
+                playlist.push(data);
+            }
+            savePlaylist();
+            render();
+            closeModal();
+        }
+
+        function openPlayer(index) {
+            if (index < 0 || index >= playlist.length) return;
+            currentPlayIndex = index;
+            const song = playlist[index];
+            playerTitle.textContent = `${song.title}${song.artist ? ' — ' + song.artist : ''}`;
+            playerSub.textContent = `${index + 1} / ${playlist.length}${song.note ? '  ·  ' + song.note : ''}`;
+            playerFrame.src = encodeURI(song.file);
+            btnOpenTab.href = encodeURI(song.file);
+            btnPrevSong.disabled = index === 0;
+            btnNextSong.disabled = index === playlist.length - 1;
+            playerOverlay.classList.add('active');
+        }
+
+        function closePlayer() {
+            playerOverlay.classList.remove('active');
+            playerFrame.src = 'about:blank';
+        }
+
+        // Event Listeners
+        document.getElementById('btn-open-add').addEventListener('click', () => openModal());
+        document.getElementById('btn-empty-add').addEventListener('click', () => openModal());
+        document.getElementById('btn-close-modal').addEventListener('click', closeModal);
+        document.getElementById('btn-cancel-modal').addEventListener('click', closeModal);
+        document.getElementById('btn-save-song').addEventListener('click', saveSongFromModal);
+
+        btnLoadGithub.addEventListener('click', fetchGithubHtmlFiles);
+        btnRefreshGithub.addEventListener('click', fetchGithubHtmlFiles);
+
+        document.getElementById('btn-start-live').addEventListener('click', () => {
+            if (playlist.length > 0) openPlayer(0);
+        });
+
+        document.getElementById('btn-exit-player').addEventListener('click', closePlayer);
+        btnPrevSong.addEventListener('click', () => openPlayer(currentPlayIndex - 1));
+        btnNextSong.addEventListener('click', () => openPlayer(currentPlayIndex + 1));
+
+        searchInput.addEventListener('input', render);
+
+        document.getElementById('btn-reset-default').addEventListener('click', () => {
+            if (!confirm('Vuoi svuotare completamente la scaletta?')) return;
+            playlist = JSON.parse(JSON.stringify(DEFAULT_PLAYLIST));
+            savePlaylist();
+            render();
+        });
+
+        document.getElementById('btn-export').addEventListener('click', () => {
+            const blob = new Blob([JSON.stringify(playlist, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'scaletta_live.json';
+            a.click();
+            URL.revokeObjectURL(url);
+        });
+
+        document.getElementById('input-import-json').addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = () => {
+                try {
+                    const data = JSON.parse(reader.result);
+                    if (Array.isArray(data)) {
+                        playlist = data;
+                        savePlaylist();
+                        render();
+                    } else {
+                        alert('Formato JSON non valido.');
+                    }
+                } catch (err) {
+                    alert('Errore nella lettura del file JSON.');
+                }
+            };
+            reader.readAsText(file);
+            e.target.value = '';
+        });
+
+        render();
+    </script>
+</body>
+</html>
