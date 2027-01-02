@@ -50,13 +50,16 @@
     <header class="sticky top-0 z-20 bg-[#0a0a0a]/95 backdrop-blur-md border-b border-neutral-800 px-4 sm:px-6 py-4">
         <div class="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-3">
             <div class="flex items-center gap-3">
-                <span class="w-3 h-3 rounded-full bg-amber-500 shadow-[0_0_10px_#f59e0b]"></span>
+                <span id="online-dot" class="w-3 h-3 rounded-full bg-amber-500 shadow-[0_0_10px_#f59e0b]" title="Stato rete"></span>
                 <div>
                     <h1 class="text-lg sm:text-xl font-extrabold tracking-tight text-white leading-tight">Scaletta Live</h1>
-                    <p class="text-xs text-neutral-400">Playlist connessa al tuo repository GitHub</p>
+                    <p id="offline-status-text" class="text-xs text-neutral-400">Playlist connessa al tuo repository GitHub</p>
                 </div>
             </div>
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+                <button id="btn-sync-offline" title="Salva tutti i brani in scaletta nella memoria del telefono" class="px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-xs font-bold text-emerald-400 transition">
+                    ↓ Salva Offline
+                </button>
                 <button id="btn-export" title="Esporta scaletta in JSON" class="px-3 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-xs font-semibold text-neutral-200 transition">
                     Esporta JSON
                 </button>
@@ -77,14 +80,25 @@
         <!-- Info rapida e barra di ricerca -->
         <div class="flex flex-wrap items-center justify-between gap-3 bg-neutral-900/70 border border-neutral-800 rounded-2xl p-4">
             <div class="text-xs text-neutral-300 leading-relaxed">
-                Clicca <strong class="text-amber-400">+ Aggiungi Brano</strong> per scegliere tra i file <code class="text-amber-400 font-mono">.html</code> caricati su GitHub.
-                <br>La scaletta si salva automaticamente nel browser.
+                Clicca <strong class="text-emerald-400">↓ Salva Offline</strong> prima del concerto per avere tutti gli HTML salvati sul cellulare.
+                <br>I brani con il pallino verde si aprono anche senza connessione.
             </div>
             <div class="flex items-center gap-2">
                 <input id="search-input" type="text" placeholder="Cerca brano..." class="px-3 py-2 rounded-xl bg-neutral-950 border border-neutral-700 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-amber-500 w-44 sm:w-52">
                 <button id="btn-start-live" class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-neutral-950 text-xs font-bold transition">
                     ▶ Avvia Concerto
                 </button>
+            </div>
+        </div>
+
+        <!-- Barra di avanzamento download offline -->
+        <div id="sync-progress-wrap" class="hidden bg-neutral-900 border border-neutral-800 rounded-xl p-3 space-y-1.5">
+            <div class="flex justify-between text-xs">
+                <span id="sync-progress-label" class="text-emerald-400 font-semibold">Salvataggio offline in corso...</span>
+                <span id="sync-progress-count" class="text-neutral-400 font-mono">0/0</span>
+            </div>
+            <div class="w-full bg-neutral-950 h-2 rounded-full overflow-hidden">
+                <div id="sync-progress-bar" class="bg-emerald-500 h-full w-0 transition-all duration-200"></div>
             </div>
         </div>
 
@@ -100,9 +114,12 @@
         </div>
 
         <!-- Footer azioni lista -->
-        <div class="flex items-center justify-between pt-2 text-xs text-neutral-500">
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs text-neutral-500">
             <span id="song-count">0 brani</span>
-            <button id="btn-reset-default" class="hover:text-amber-400 transition">Svuota scaletta</button>
+            <div class="flex items-center gap-4">
+                <button id="btn-clear-cache" class="hover:text-amber-400 transition">Svuota cache offline</button>
+                <button id="btn-reset-default" class="hover:text-red-400 transition">Svuota scaletta</button>
+            </div>
         </div>
     </main>
 
@@ -115,7 +132,7 @@
             </div>
             <div class="p-5 space-y-4 overflow-y-auto">
                 
-                <!-- Selettore file online da GitHub (NO cartelle locali) -->
+                <!-- Selettore file online da GitHub -->
                 <div class="bg-neutral-950 border border-neutral-800 rounded-xl p-3 space-y-2.5">
                     <div class="flex items-center justify-between gap-2">
                         <label class="text-xs font-semibold text-amber-400">Scegli dai file su GitHub</label>
@@ -187,9 +204,12 @@
     <script>
         const STORAGE_KEY = 'gobbo_da_palco_playlist_v3';
         const REPO_STORAGE_KEY = 'gobbo_da_palco_github_repo';
+        const DB_NAME = 'gobbo_offline_cache';
+        const STORE_NAME = 'songs_html';
         const DEFAULT_PLAYLIST = [];
 
         let playlist = loadPlaylist();
+        let cachedFiles = new Set();
         let editingId = null;
         let currentPlayIndex = -1;
         let draggedIndex = null;
@@ -199,6 +219,12 @@
         const emptyState = document.getElementById('empty-state');
         const songCount = document.getElementById('song-count');
         const searchInput = document.getElementById('search-input');
+        const offlineStatusText = document.getElementById('offline-status-text');
+
+        const syncProgressWrap = document.getElementById('sync-progress-wrap');
+        const syncProgressLabel = document.getElementById('sync-progress-label');
+        const syncProgressCount = document.getElementById('sync-progress-count');
+        const syncProgressBar = document.getElementById('sync-progress-bar');
 
         const addModal = document.getElementById('add-modal');
         const modalTitle = document.getElementById('modal-title');
@@ -221,7 +247,134 @@
         const btnNextSong = document.getElementById('btn-next-song');
         const btnOpenTab = document.getElementById('btn-open-tab');
 
-        // Rileva automaticamente utente/repo se la pagina è aperta su GitHub Pages
+        // ===== IndexedDB per archiviazione Offline =====
+        function openOfflineDB() {
+            return new Promise((resolve, reject) => {
+                const req = indexedDB.open(DB_NAME, 1);
+                req.onupgradeneeded = () => {
+                    req.result.createObjectStore(STORE_NAME);
+                };
+                req.onsuccess = () => resolve(req.result);
+                req.onerror = () => reject(req.error);
+            });
+        }
+
+        async function saveHtmlOffline(filename, htmlText) {
+            const db = await openOfflineDB();
+            return new Promise((resolve, reject) => {
+                const tx = db.transaction(STORE_NAME, 'readwrite');
+                tx.objectStore(STORE_NAME).put(htmlText, filename);
+                tx.oncomplete = () => {
+                    cachedFiles.add(filename);
+                    resolve();
+                };
+                tx.onerror = () => reject(tx.error);
+            });
+        }
+
+        async function getHtmlOffline(filename) {
+            const db = await openOfflineDB();
+            return new Promise((resolve, reject) => {
+                const tx = db.transaction(STORE_NAME, 'readonly');
+                const req = tx.objectStore(STORE_NAME).get(filename);
+                req.onsuccess = () => resolve(req.result || null);
+                req.onerror = () => reject(req.error);
+            });
+        }
+
+        async function refreshCachedKeys() {
+            try {
+                const db = await openOfflineDB();
+                const tx = db.transaction(STORE_NAME, 'readonly');
+                const req = tx.objectStore(STORE_NAME).getAllKeys();
+                req.onsuccess = () => {
+                    cachedFiles = new Set(req.result || []);
+                    updateStatusText();
+                    render();
+                };
+            } catch (e) {}
+        }
+
+        async function clearOfflineCache() {
+            if (!confirm('Vuoi eliminare tutti i file HTML salvati offline dal telefono?')) return;
+            const db = await openOfflineDB();
+            const tx = db.transaction(STORE_NAME, 'readwrite');
+            tx.objectStore(STORE_NAME).clear();
+            tx.oncomplete = () => {
+                cachedFiles.clear();
+                updateStatusText();
+                render();
+            };
+        }
+
+        function updateStatusText() {
+            const savedCount = playlist.filter(s => cachedFiles.has(s.file)).length;
+            if (playlist.length === 0) {
+                offlineStatusText.textContent = 'Playlist connessa al tuo repository GitHub';
+            } else {
+                offlineStatusText.textContent = `${savedCount} su ${playlist.length} brani salvati offline`;
+            }
+        }
+
+        // Scarica tutti i brani in scaletta nella memoria interna
+        async function syncAllOffline() {
+            if (playlist.length === 0) {
+                alert('Aggiungi prima qualche brano in scaletta.');
+                return;
+            }
+            syncProgressWrap.classList.remove('hidden');
+            let ok = 0;
+            let fail = 0;
+
+            for (let i = 0; i < playlist.length; i++) {
+                const song = playlist[i];
+                syncProgressLabel.textContent = `Salvataggio: ${song.title}`;
+                syncProgressCount.textContent = `${i + 1}/${playlist.length}`;
+                syncProgressBar.style.width = `${Math.round(((i + 1) / playlist.length) * 100)}%`;
+
+                try {
+                    const res = await fetch(encodeURI(song.file), { cache: 'no-store' });
+                    if (!res.ok) throw new Error('HTTP ' + res.status);
+                    const html = await res.text();
+                    await saveHtmlOffline(song.file, html);
+                    ok++;
+                } catch (e) {
+                    fail++;
+                }
+            }
+
+            syncProgressLabel.textContent = fail === 0
+                ? `Completato! ${ok} brani pronti offline.`
+                : `Salvati ${ok} brani (${fail} errori: controlla la connessione).`;
+            updateStatusText();
+            render();
+            setTimeout(() => syncProgressWrap.classList.add('hidden'), 3000);
+        }
+
+        // Scarica fisicamente il singolo file .html nella cartella Download del cellulare
+        async function downloadSongFile(filename) {
+            try {
+                let html = await getHtmlOffline(filename);
+                if (!html) {
+                    const res = await fetch(encodeURI(filename));
+                    if (!res.ok) throw new Error('File non raggiungibile');
+                    html = await res.text();
+                }
+                const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = filename;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+            } catch (err) {
+                alert('Impossibile scaricare il file. Verifica la connessione o salva prima offline.');
+            }
+        }
+
+        // ===== GitHub Auto-Detect =====
         function detectGithubRepo() {
             const saved = localStorage.getItem(REPO_STORAGE_KEY);
             if (saved) return saved;
@@ -302,6 +455,7 @@
 
         function savePlaylist() {
             localStorage.setItem(STORAGE_KEY, JSON.stringify(playlist));
+            updateStatusText();
         }
 
         function escapeHtml(text) {
@@ -337,6 +491,7 @@
             emptyState.classList.add('hidden');
 
             visible.forEach(({ song, index }) => {
+                const isCached = cachedFiles.has(song.file);
                 const el = document.createElement('div');
                 el.className = 'song-item flex items-center gap-3 bg-neutral-900/90 hover:bg-neutral-900 border border-neutral-800 rounded-2xl p-3.5 sm:p-4';
                 el.draggable = !filter;
@@ -347,6 +502,7 @@
                     <div class="w-8 h-8 rounded-xl bg-neutral-950 border border-neutral-800 flex items-center justify-center font-mono text-xs font-bold text-amber-400 shrink-0">${index + 1}</div>
                     <div class="min-w-0 flex-1 cursor-pointer" data-action="play">
                         <div class="flex flex-wrap items-center gap-2">
+                            <span class="w-2 h-2 rounded-full shrink-0 ${isCached ? 'bg-emerald-500' : 'bg-neutral-700'}" title="${isCached ? 'Disponibile offline' : 'Solo online'}"></span>
                             <span class="font-bold text-white text-sm sm:text-base truncate">${escapeHtml(song.title)}</span>
                             ${song.note ? `<span class="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-400 text-[10px] font-bold">${escapeHtml(song.note)}</span>` : ''}
                         </div>
@@ -355,6 +511,7 @@
                         </div>
                     </div>
                     <div class="flex items-center gap-1 shrink-0">
+                        <button data-action="download" title="Scarica file HTML sul cellulare" class="p-1.5 rounded-lg bg-neutral-950 hover:bg-neutral-800 text-neutral-400 hover:text-emerald-400 border border-neutral-800 text-xs transition">↓</button>
                         <button data-action="up" title="Sposta su" class="p-1.5 rounded-lg bg-neutral-950 hover:bg-neutral-800 text-neutral-400 hover:text-white border border-neutral-800 text-xs transition ${index === 0 || filter ? 'opacity-30 pointer-events-none' : ''}">↑</button>
                         <button data-action="down" title="Sposta giù" class="p-1.5 rounded-lg bg-neutral-950 hover:bg-neutral-800 text-neutral-400 hover:text-white border border-neutral-800 text-xs transition ${index === playlist.length - 1 || filter ? 'opacity-30 pointer-events-none' : ''}">↓</button>
                         <button data-action="play" title="Apri nel player" class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-neutral-950 text-xs font-bold transition ml-1">▶</button>
@@ -368,6 +525,7 @@
                         e.stopPropagation();
                         const action = btn.dataset.action;
                         if (action === 'play') openPlayer(index);
+                        if (action === 'download') downloadSongFile(song.file);
                         if (action === 'edit') openModal(song);
                         if (action === 'delete') deleteSong(index);
                         if (action === 'up') moveSong(index, index - 1);
@@ -477,21 +635,31 @@
             closeModal();
         }
 
-        function openPlayer(index) {
+        async function openPlayer(index) {
             if (index < 0 || index >= playlist.length) return;
             currentPlayIndex = index;
             const song = playlist[index];
             playerTitle.textContent = `${song.title}${song.artist ? ' — ' + song.artist : ''}`;
             playerSub.textContent = `${index + 1} / ${playlist.length}${song.note ? '  ·  ' + song.note : ''}`;
-            playerFrame.src = encodeURI(song.file);
             btnOpenTab.href = encodeURI(song.file);
             btnPrevSong.disabled = index === 0;
             btnNextSong.disabled = index === playlist.length - 1;
             playerOverlay.classList.add('active');
+
+            // Prova prima dalla cache offline (IndexedDB), altrimenti carica online
+            const offlineHtml = await getHtmlOffline(song.file);
+            if (offlineHtml) {
+                playerFrame.removeAttribute('src');
+                playerFrame.srcdoc = offlineHtml;
+            } else {
+                playerFrame.removeAttribute('srcdoc');
+                playerFrame.src = encodeURI(song.file);
+            }
         }
 
         function closePlayer() {
             playerOverlay.classList.remove('active');
+            playerFrame.removeAttribute('srcdoc');
             playerFrame.src = 'about:blank';
         }
 
@@ -501,6 +669,8 @@
         document.getElementById('btn-close-modal').addEventListener('click', closeModal);
         document.getElementById('btn-cancel-modal').addEventListener('click', closeModal);
         document.getElementById('btn-save-song').addEventListener('click', saveSongFromModal);
+        document.getElementById('btn-sync-offline').addEventListener('click', syncAllOffline);
+        document.getElementById('btn-clear-cache').addEventListener('click', clearOfflineCache);
 
         btnLoadGithub.addEventListener('click', fetchGithubHtmlFiles);
         btnRefreshGithub.addEventListener('click', fetchGithubHtmlFiles);
@@ -554,7 +724,16 @@
             e.target.value = '';
         });
 
-        render();
+        refreshCachedKeys();
+
+        // Registrazione del Service Worker per l'uso offline completo
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('./sw.js')
+                    .then(() => console.log('Service Worker attivo'))
+                    .catch(err => console.log('Errore SW:', err));
+            });
+        }
     </script>
 </body>
 </html>
