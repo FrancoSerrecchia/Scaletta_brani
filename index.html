@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Scaletta Live - Gobbo da Palco - O&yGF - Aneme & CKore</title>
+    <title>Scaletta Live - Gobbo da Palco</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -58,7 +58,7 @@
             </div>
             <div class="flex flex-wrap items-center gap-2">
                 <button id="btn-sync-offline" title="Salva tutti i brani in scaletta nella memoria del telefono" class="px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-xs font-bold text-emerald-400 transition">
-                    ↓ Salva Offline
+                    💾 Salva Offline
                 </button>
                 <button id="btn-export" title="Esporta scaletta in JSON" class="px-3 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-xs font-semibold text-neutral-200 transition">
                     Esporta JSON
@@ -80,7 +80,7 @@
         <!-- Info rapida e barra di ricerca -->
         <div class="flex flex-wrap items-center justify-between gap-3 bg-neutral-900/70 border border-neutral-800 rounded-2xl p-4">
             <div class="text-xs text-neutral-300 leading-relaxed">
-                Clicca <strong class="text-emerald-400">↓ Salva Offline</strong> prima del concerto per avere tutti gli HTML salvati sul cellulare.
+                Clicca <strong class="text-emerald-400">💾 Salva Offline</strong> prima del concerto per avere tutti gli HTML salvati sul cellulare.
                 <br>I brani con il pallino verde si aprono anche senza connessione.
             </div>
             <div class="flex items-center gap-2">
@@ -511,7 +511,7 @@
                         </div>
                     </div>
                     <div class="flex items-center gap-1 shrink-0">
-                        <button data-action="download" title="Scarica file HTML sul cellulare" class="p-1.5 rounded-lg bg-neutral-950 hover:bg-neutral-800 text-neutral-400 hover:text-emerald-400 border border-neutral-800 text-xs transition">↓</button>
+                        <button data-action="download" title="Scarica file HTML sul cellulare" class="p-1.5 rounded-lg bg-neutral-950 hover:bg-neutral-800 text-neutral-400 hover:text-emerald-400 border border-neutral-800 text-xs transition">💾</button>
                         <button data-action="up" title="Sposta su" class="p-1.5 rounded-lg bg-neutral-950 hover:bg-neutral-800 text-neutral-400 hover:text-white border border-neutral-800 text-xs transition ${index === 0 || filter ? 'opacity-30 pointer-events-none' : ''}">↑</button>
                         <button data-action="down" title="Sposta giù" class="p-1.5 rounded-lg bg-neutral-950 hover:bg-neutral-800 text-neutral-400 hover:text-white border border-neutral-800 text-xs transition ${index === playlist.length - 1 || filter ? 'opacity-30 pointer-events-none' : ''}">↓</button>
                         <button data-action="play" title="Apri nel player" class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-neutral-950 text-xs font-bold transition ml-1">▶</button>
